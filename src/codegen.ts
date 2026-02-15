@@ -202,9 +202,42 @@ function pythonSafeName(name: string): string {
 }
 
 /**
- * Generate the models.py content.
+ * Check if a JSON Schema represents an object type (i.e. should become a Pydantic model).
  */
-function generateModelsFile(procedures: ProcedureInfo[]): string {
+function isObjectSchema(schema: JSONSchema): boolean {
+  const core = extractCoreSchema(schema);
+  return core.type === "object" && !!core.properties;
+}
+
+/**
+ * Get the Python type for a non-object (primitive/array) JSON Schema.
+ */
+function primitiveSchemaToPythonType(
+  schema: JSONSchema,
+  models: GeneratedModel[]
+): string {
+  const core = extractCoreSchema(schema);
+  return jsonSchemaTypeToPython(core, "Anon", models);
+}
+
+/**
+ * Info about how a procedure's input/output maps to Python types.
+ */
+interface ProcTypeInfo {
+  name: string;
+  inputIsModel: boolean;
+  inputPyType: string; // model name or primitive type like "str"
+  outputIsModel: boolean;
+  outputPyType: string; // model name, primitive type, or "dict"
+}
+
+/**
+ * Generate the models.py content, and return type info for each procedure.
+ */
+function generateModelsFile(procedures: ProcedureInfo[]): {
+  content: string;
+  typeInfo: ProcTypeInfo[];
+} {
   const lines: string[] = [
     "from __future__ import annotations",
     "",
@@ -215,36 +248,62 @@ function generateModelsFile(procedures: ProcedureInfo[]): string {
   ];
 
   const allModels: GeneratedModel[] = [];
+  const typeInfo: ProcTypeInfo[] = [];
 
   for (const proc of procedures) {
     const pascal = toPascalCase(proc.name);
+    const info: ProcTypeInfo = {
+      name: proc.name,
+      inputIsModel: false,
+      inputPyType: "",
+      outputIsModel: false,
+      outputPyType: "dict",
+    };
 
     if (proc.inputSchema) {
-      const inputName = `${pascal}Input`;
-      // Strip top-level $schema, definitions etc. to get the core schema
-      const coreSchema = extractCoreSchema(proc.inputSchema);
-      const code = generateModelClass(inputName, coreSchema, allModels);
-      allModels.push({ name: inputName, code });
+      if (isObjectSchema(proc.inputSchema)) {
+        const inputName = `${pascal}Input`;
+        const coreSchema = extractCoreSchema(proc.inputSchema);
+        const code = generateModelClass(inputName, coreSchema, allModels);
+        allModels.push({ name: inputName, code });
+        info.inputIsModel = true;
+        info.inputPyType = inputName;
+      } else {
+        info.inputIsModel = false;
+        info.inputPyType = primitiveSchemaToPythonType(
+          proc.inputSchema,
+          allModels
+        );
+      }
     }
 
     if (proc.outputSchema) {
-      const outputName = `${pascal}Output`;
-      const coreSchema = extractCoreSchema(proc.outputSchema);
-      const code = generateModelClass(outputName, coreSchema, allModels);
-      allModels.push({ name: outputName, code });
+      if (isObjectSchema(proc.outputSchema)) {
+        const outputName = `${pascal}Output`;
+        const coreSchema = extractCoreSchema(proc.outputSchema);
+        const code = generateModelClass(outputName, coreSchema, allModels);
+        allModels.push({ name: outputName, code });
+        info.outputIsModel = true;
+        info.outputPyType = outputName;
+      } else {
+        info.outputIsModel = false;
+        info.outputPyType = primitiveSchemaToPythonType(
+          proc.outputSchema,
+          allModels
+        );
+      }
     }
+
+    typeInfo.push(info);
   }
 
-  // Output models in order (nested models first, then top-level)
-  // Since nested models are added to the array before the parent references them,
-  // we output them in order
   for (const model of allModels) {
     lines.push(model.code);
     lines.push("");
     lines.push("");
   }
 
-  return lines.join("\n").trimEnd() + "\n";
+  return { content: lines.join("\n").trimEnd() + "\n", typeInfo };
 }
 
 /**
@@ -264,6 +323,7 @@ function extractCoreSchema(schema: JSONSchema): JSONSchema {
  */
 function generateClientFile(
   procedures: ProcedureInfo[],
+  typeInfo: ProcTypeInfo[],
   baseUrl: string
 ): string {
   const lines: string[] = [
@@ -280,23 +340,28 @@ function generateClientFile(
     "",
   ];
 
-  for (const proc of procedures) {
-    const pascal = toPascalCase(proc.name);
+  for (let i = 0; i < procedures.length; i++) {
+    const proc = procedures[i];
+    const info = typeInfo[i];
     const snake = toSnakeCase(proc.name);
     const hasInput = proc.inputSchema !== null;
-    const hasOutput = proc.outputSchema !== null;
 
-    const inputParam = hasInput ? `input: ${pascal}Input` : "";
-    const returnType = hasOutput ? ` -> ${pascal}Output` : " -> dict";
+    const inputParam = hasInput ? `input: ${info.inputPyType}` : "";
+    const returnType = ` -> ${info.outputPyType}`;
 
     lines.push(`    def ${snake}(self, ${inputParam})${returnType}:`);
     lines.push(`        url = f"{self.base_url}/${proc.name}"`);
 
+    // Serialize input — models use .model_dump(), primitives are used directly
+    const inputExpr = hasInput
+      ? info.inputIsModel
+        ? "input.model_dump(by_alias=True)"
+        : "input"
+      : null;
+
     if (proc.type === "query") {
-      if (hasInput) {
-        lines.push(
-          `        encoded = quote(json.dumps(input.model_dump(by_alias=True)))`
-        );
+      if (inputExpr) {
+        lines.push(`        encoded = quote(json.dumps(${inputExpr}))`);
         lines.push(
           `        resp = self.http.get(url, params={"input": encoded})`
         );
@@ -304,9 +369,9 @@ function generateClientFile(
         lines.push(`        resp = self.http.get(url)`);
       }
     } else {
-      if (hasInput) {
+      if (inputExpr) {
         lines.push(
-          `        resp = self.http.post(url, json={"json": input.model_dump(by_alias=True)})`
+          `        resp = self.http.post(url, json={"json": ${inputExpr}})`
         );
       } else {
         lines.push(`        resp = self.http.post(url)`);
@@ -314,17 +379,15 @@ function generateClientFile(
     }
 
     lines.push(`        resp.raise_for_status()`);
+    lines.push(`        data = resp.json()["result"]["data"]`);
 
-    if (hasOutput) {
-      lines.push(
-        `        return ${pascal}Output(**resp.json()["result"]["data"])`
-      );
+    if (info.outputIsModel) {
+      lines.push(`        return ${info.outputPyType}(**data)`);
     } else {
-      lines.push(`        return resp.json()["result"]["data"]`);
+      lines.push(`        return data`);
     }
 
     lines.push("");
-
   }
 
   return lines.join("\n").trimEnd() + "\n";
@@ -349,10 +412,10 @@ export function generatePythonClient(
 
   mkdirSync(packageDir, { recursive: true });
 
-  const modelsContent = generateModelsFile(procedures);
+  const { content: modelsContent, typeInfo } = generateModelsFile(procedures);
   writeFileSync(join(packageDir, "models.py"), modelsContent);
 
-  const clientContent = generateClientFile(procedures, config.router.base_url);
+  const clientContent = generateClientFile(procedures, typeInfo, config.router.base_url);
   writeFileSync(join(packageDir, "client.py"), clientContent);
 
   const initContent = generateInitFile();

@@ -27,7 +27,7 @@ export function loadConfig(configPath?: string): Config {
     throw new Error("Config missing required field: output.dir");
   }
   if (!parsed.endpoints || parsed.endpoints.length === 0) {
-    throw new Error("Config must specify at least one [[endpoints]] entry");
+    throw new Error("Config must specify at least one endpoint pattern in endpoints = [...]");
   }
 
   parsed.router.export = parsed.router.export || "appRouter";

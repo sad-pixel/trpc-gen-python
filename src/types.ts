@@ -1,7 +1,3 @@
-export interface EndpointConfig {
-  name: string;
-}
-
 export interface RouterConfig {
   path: string;
   export: string;
@@ -16,7 +12,7 @@ export interface OutputConfig {
 export interface Config {
   router: RouterConfig;
   output: OutputConfig;
-  endpoints: EndpointConfig[];
+  endpoints: string[];
 }
 
 export interface JSONSchema {

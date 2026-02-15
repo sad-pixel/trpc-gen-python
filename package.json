@@ -13,17 +13,18 @@
   "dependencies": {
     "@iarna/toml": "^2.2.5",
     "commander": "^12.1.0",
+    "ts-morph": "^27.0.2",
     "tsx": "^4.19.0",
     "zod-to-json-schema": "^3.23.0"
   },
   "devDependencies": {
+    "@trpc/server": "^11.0.0",
     "@types/node": "^22.0.0",
     "typescript": "^5.6.0",
-    "zod": "^3.23.0",
-    "@trpc/server": "^11.0.0"
+    "zod": "^3.23.0"
   },
   "peerDependencies": {
-    "zod": "^3.23.0",
-    "@trpc/server": "^11.0.0"
+    "@trpc/server": "^11.0.0",
+    "zod": "^3.23.0"
   }
 }
