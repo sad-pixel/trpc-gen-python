@@ -1,0 +1,19 @@
+# Source files
+src/
+tsconfig.json
+
+# Example directory
+example/
+
+# Build artifacts
+node_modules/
+*.log
+*.tgz
+
+# Development files
+.git/
+.gitignore
+.claude/
+
+# Test and config files
+trpc-gen-python.toml

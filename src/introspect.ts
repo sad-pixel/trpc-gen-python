@@ -1,4 +1,4 @@
-import { resolve, dirname } from "path";
+import { resolve } from "path";
 import { zodToJsonSchema } from "zod-to-json-schema";
 import { inferOutputTypes } from "./infer-outputs.js";
 import type { Config, ProcedureInfo, JSONSchema } from "./types.js";
@@ -8,25 +8,7 @@ export async function introspectRouter(
 ): Promise<ProcedureInfo[]> {
   const routerPath = resolve(process.cwd(), config.router.path);
 
-  // Use tsx to register TypeScript loader before importing
-  const tsxPath = resolve(
-    dirname(new URL(import.meta.url).pathname),
-    "..",
-    "node_modules",
-    "tsx",
-    "esm",
-    "api.mjs"
-  );
-  // Register tsx so we can import .ts files
-  try {
-    const tsx = await import(tsxPath);
-    if (tsx.register) {
-      tsx.register();
-    }
-  } catch {
-    // tsx may already be registered if running via tsx
-  }
-
+  // Import the router file - tsx loader is registered globally in bin.ts
   const routerModule = await import(routerPath);
   const router = routerModule[config.router.export];
 
