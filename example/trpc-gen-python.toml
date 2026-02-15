@@ -1,0 +1,17 @@
+[router]
+path = "./src/server/router.ts"
+export = "appRouter"
+base_url = "http://localhost:3000/api/trpc"
+
+[output]
+dir = "./generated"
+package_name = "trpc_client"
+
+[[endpoints]]
+name = "user.getById"
+
+[[endpoints]]
+name = "user.create"
+
+[[endpoints]]
+name = "post.list"

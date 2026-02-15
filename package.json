@@ -1,0 +1,29 @@
+{
+  "name": "trpc-gen-python",
+  "version": "0.1.0",
+  "description": "Generate Python (Pydantic + httpx) clients from tRPC routers",
+  "type": "module",
+  "bin": {
+    "trpc-gen-python": "./dist/cli.js"
+  },
+  "scripts": {
+    "build": "tsc",
+    "dev": "tsx src/cli.ts"
+  },
+  "dependencies": {
+    "@iarna/toml": "^2.2.5",
+    "commander": "^12.1.0",
+    "tsx": "^4.19.0",
+    "zod-to-json-schema": "^3.23.0"
+  },
+  "devDependencies": {
+    "@types/node": "^22.0.0",
+    "typescript": "^5.6.0",
+    "zod": "^3.23.0",
+    "@trpc/server": "^11.0.0"
+  },
+  "peerDependencies": {
+    "zod": "^3.23.0",
+    "@trpc/server": "^11.0.0"
+  }
+}
